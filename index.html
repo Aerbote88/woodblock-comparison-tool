@@ -1,0 +1,142 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Woodblock Print Comparison Tool</title>
+  <link rel="stylesheet" href="/styles/main.css">
+</head>
+<body>
+  <div id="app">
+    <header id="toolbar">
+      <div class="toolbar-group">
+        <label class="file-btn" id="load-a-btn">
+          Load Version A
+          <input type="file" id="file-a" accept=".pdf" hidden>
+        </label>
+        <span class="file-name" id="file-a-name">No file</span>
+      </div>
+      <div class="toolbar-group">
+        <label class="file-btn" id="load-b-btn">
+          Load Version B
+          <input type="file" id="file-b" accept=".pdf" hidden>
+        </label>
+        <span class="file-name" id="file-b-name">No file</span>
+      </div>
+      <div class="toolbar-separator"></div>
+      <div class="toolbar-group">
+        <button id="mode-view" class="mode-btn active">View</button>
+        <button id="mode-align" class="mode-btn">Align</button>
+        <button id="btn-clear-align" title="Clear all alignment points">Clear Align</button>
+      </div>
+      <div class="toolbar-separator"></div>
+      <div class="toolbar-group">
+        <label>
+          A layout:
+          <select id="layout-a">
+            <option value="auto">Auto</option>
+            <option value="single">Single</option>
+            <option value="double">Double</option>
+          </select>
+        </label>
+        <label>
+          B layout:
+          <select id="layout-b">
+            <option value="auto">Auto</option>
+            <option value="single">Single</option>
+            <option value="double">Double</option>
+          </select>
+        </label>
+        <span class="page-sync">
+          A p.<input type="number" id="sync-a" value="1" min="1" style="width:45px;" title="Page number in Version A">
+          = B p.<input type="number" id="sync-b" value="1" min="1" style="width:45px;" title="Corresponding page number in Version B">
+          <button id="sync-apply" title="Apply page correspondence">Sync</button>
+        </span>
+        <span id="layout-info" class="file-name"></span>
+      </div>
+      <div class="toolbar-separator"></div>
+      <div class="toolbar-group">
+        <label>
+          Zoom:
+          <select id="lens-zoom">
+            <option value="1" selected>1x</option>
+            <option value="1.5">1.5x</option>
+            <option value="2">2x</option>
+            <option value="3">3x</option>
+          </select>
+        </label>
+      </div>
+      <div class="toolbar-separator"></div>
+      <div class="toolbar-group">
+        <button id="btn-capture" title="Capture comparison (C)">Capture</button>
+        <button id="btn-analysis">Analysis</button>
+        <button id="btn-save-project">Save Project</button>
+        <button id="btn-load-project">
+          Load Project
+          <input type="file" id="file-project" accept=".json" hidden>
+        </button>
+        <button id="btn-export">Export Site</button>
+      </div>
+    </header>
+
+    <main id="workspace">
+      <aside id="capture-panel" class="panel-collapsed">
+        <div id="capture-panel-header">
+          <span>Captures (<span id="capture-count">0</span>)</span>
+          <button id="toggle-capture-panel" title="Toggle panel">&laquo;</button>
+        </div>
+        <div id="capture-list"></div>
+      </aside>
+
+      <div id="viewer-container">
+        <div id="viewer-pages"></div>
+        <div id="viewer-overlay"></div>
+        <div id="page-indicator"></div>
+      </div>
+
+      <!-- Dual lens is created dynamically by lens.js -->
+    </main>
+
+    <!-- Analysis view (hidden by default) -->
+    <div id="analysis-view" class="hidden"></div>
+
+    <!-- Alignment editor (hidden by default) -->
+    <div id="alignment-editor" class="hidden">
+      <div id="align-toolbar">
+        <span id="align-status">Place points on both versions (min 3 pairs)</span>
+        <span id="align-rms"></span>
+        <button id="align-clear">Clear Points</button>
+        <button id="align-apply">Apply</button>
+        <button id="align-cancel">Cancel</button>
+      </div>
+      <div id="align-panels">
+        <div id="align-panel-a" class="align-panel">
+          <div class="align-panel-label">Version A</div>
+          <div class="align-viewer" id="align-viewer-a"></div>
+        </div>
+        <div id="align-panel-b" class="align-panel">
+          <div class="align-panel-label">Version B</div>
+          <div class="align-viewer" id="align-viewer-b"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Modal overlay -->
+    <div id="modal-overlay" class="hidden">
+      <div id="modal-content">
+        <div id="modal-header">
+          <span id="modal-title"></span>
+          <button id="modal-close">&times;</button>
+        </div>
+        <div id="modal-body"></div>
+        <div id="modal-footer">
+          <button id="modal-ok">OK</button>
+          <button id="modal-cancel-btn">Cancel</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
