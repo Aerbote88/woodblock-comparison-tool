@@ -10,17 +10,7 @@
   <div id="app">
     <header id="toolbar">
       <div class="toolbar-group">
-        <label class="file-btn" id="load-a-btn">
-          Load Version A
-          <input type="file" id="file-a" accept=".pdf" hidden>
-        </label>
         <span class="file-name" id="file-a-name">No file</span>
-      </div>
-      <div class="toolbar-group">
-        <label class="file-btn" id="load-b-btn">
-          Load Version B
-          <input type="file" id="file-b" accept=".pdf" hidden>
-        </label>
         <span class="file-name" id="file-b-name">No file</span>
       </div>
       <div class="toolbar-separator"></div>
@@ -32,49 +22,96 @@
       <div class="toolbar-separator"></div>
       <div class="toolbar-group">
         <label>
-          A layout:
-          <select id="layout-a">
-            <option value="auto">Auto</option>
-            <option value="single">Single</option>
-            <option value="double">Double</option>
+          Page:
+          <select id="page-zoom">
+            <option value="0.5">50%</option>
+            <option value="0.75">75%</option>
+            <option value="1" selected>100%</option>
+            <option value="1.5">150%</option>
+            <option value="2">200%</option>
           </select>
         </label>
         <label>
-          B layout:
-          <select id="layout-b">
-            <option value="auto">Auto</option>
-            <option value="single">Single</option>
-            <option value="double">Double</option>
-          </select>
-        </label>
-        <span class="page-sync">
-          A p.<input type="number" id="sync-a" value="1" min="1" style="width:45px;" title="Page number in Version A">
-          = B p.<input type="number" id="sync-b" value="1" min="1" style="width:45px;" title="Corresponding page number in Version B">
-          <button id="sync-apply" title="Apply page correspondence">Sync</button>
-        </span>
-        <span id="layout-info" class="file-name"></span>
-      </div>
-      <div class="toolbar-separator"></div>
-      <div class="toolbar-group">
-        <label>
-          Zoom:
+          Lens:
           <select id="lens-zoom">
             <option value="1" selected>1x</option>
             <option value="1.5">1.5x</option>
             <option value="2">2x</option>
             <option value="3">3x</option>
+            <option value="4">4x</option>
           </select>
         </label>
+        <span id="layout-info" class="file-name"></span>
+        <div class="toolbar-dropdown">
+          <button id="btn-settings" title="Settings">Settings &#9662;</button>
+          <div class="toolbar-dropdown-content" id="settings-dropdown">
+            <label class="file-btn" id="load-a-btn">
+              Load Version A
+              <input type="file" id="file-a" accept=".pdf" hidden>
+            </label>
+            <label style="font-size:12px;">
+              A nickname:
+              <input type="text" id="nickname-a" placeholder="Version A" style="width:100px;background:#1a1a2e;color:#e0e0e0;border:1px solid #2a2a4a;border-radius:3px;padding:3px 6px;font-size:12px;">
+            </label>
+            <label class="file-btn" id="load-b-btn">
+              Load Version B
+              <input type="file" id="file-b" accept=".pdf" hidden>
+            </label>
+            <label style="font-size:12px;">
+              B nickname:
+              <input type="text" id="nickname-b" placeholder="Version B" style="width:100px;background:#1a1a2e;color:#e0e0e0;border:1px solid #2a2a4a;border-radius:3px;padding:3px 6px;font-size:12px;">
+            </label>
+            <div class="dropdown-divider"></div>
+            <label>
+              A layout:
+              <select id="layout-a">
+                <option value="auto">Auto</option>
+                <option value="single">Single</option>
+                <option value="double">Double</option>
+              </select>
+            </label>
+            <label>
+              B layout:
+              <select id="layout-b">
+                <option value="auto">Auto</option>
+                <option value="single">Single</option>
+                <option value="double">Double</option>
+              </select>
+            </label>
+            <div class="dropdown-divider"></div>
+            <label>Page sync:</label>
+            <span class="page-sync">
+              A p.<input type="number" id="sync-a" value="1" min="1" style="width:45px;" title="Page number in Version A">
+              = B p.<input type="number" id="sync-b" value="1" min="1" style="width:45px;" title="Corresponding page number in Version B">
+              <button id="sync-apply" title="Apply page correspondence">Sync</button>
+            </span>
+            <div class="dropdown-divider"></div>
+            <label>Project:</label>
+            <div class="dropdown-btn-row">
+              <button id="btn-project-save" title="Save current state to project">Save</button>
+              <button id="btn-project-save-as" title="Save as new project">Save As</button>
+              <button id="btn-project-delete" title="Delete selected project">Delete</button>
+            </div>
+            <div class="dropdown-btn-row">
+              <button id="btn-save-project" title="Export project as JSON file">Export JSON</button>
+              <button id="btn-load-project">
+                Import JSON
+                <input type="file" id="file-project" accept=".json" hidden>
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="toolbar-separator"></div>
+      <div class="toolbar-group project-group">
+        <select id="project-select" title="Saved projects">
+          <option value="">— No project —</option>
+        </select>
       </div>
       <div class="toolbar-separator"></div>
       <div class="toolbar-group">
         <button id="btn-capture" title="Capture comparison (C)">Capture</button>
         <button id="btn-analysis">Analysis</button>
-        <button id="btn-save-project">Save Project</button>
-        <button id="btn-load-project">
-          Load Project
-          <input type="file" id="file-project" accept=".json" hidden>
-        </button>
         <button id="btn-export">Export Site</button>
       </div>
     </header>
@@ -96,6 +133,13 @@
 
       <!-- Dual lens is created dynamically by lens.js -->
     </main>
+
+    <div id="hotkey-legend">
+      <span><kbd>C</kbd> Capture</span>
+      <span><kbd>A</kbd> Align</span>
+      <span><kbd>S</kbd> Save</span>
+      <span><kbd>←</kbd><kbd>→</kbd> Pages</span>
+    </div>
 
     <!-- Analysis view (hidden by default) -->
     <div id="analysis-view" class="hidden"></div>

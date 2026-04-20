@@ -25,6 +25,7 @@ class Viewer {
     this._observer = null;
     this._indicatorTimeout = null;
     this.displayScale = 1;
+    this.pageZoom = 1;
 
     // Mouse tracking callback
     // Emits (virtualIndex, vx, vy, screenX, screenY) where vx/vy are
@@ -62,11 +63,12 @@ class Viewer {
     });
 
     const maxVirtualWidth = Math.max(...virtualDims.map(d => d.width), 1);
-    this.displayScale = maxVirtualWidth > availableWidth
+    const baseScale = maxVirtualWidth > availableWidth
       ? availableWidth / maxVirtualWidth
       : 1;
+    this.displayScale = baseScale * this.pageZoom;
 
-    const displayMaxWidth = Math.min(maxVirtualWidth, availableWidth);
+    const displayMaxWidth = Math.round(Math.min(maxVirtualWidth, availableWidth) * this.pageZoom);
     this.pagesEl.style.width = displayMaxWidth + 'px';
 
     let cumulativeTop = 0;

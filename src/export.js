@@ -5,7 +5,7 @@ import { downloadBlob } from './utils/storage.js';
  * Generate and download a self-contained static HTML file
  * with all captures and comments.
  */
-export function exportStaticSite() {
+export function exportStaticSite(nicknameA = '', nicknameB = '') {
   const captures = captureManager.captures;
 
   if (captures.length === 0) {
@@ -13,12 +13,24 @@ export function exportStaticSite() {
     return;
   }
 
+  const displayLabel = (label, nickname) => nickname ? `${nickname} (${label})` : label;
+
+  const errorLabel = (errorIn) => {
+    if (!errorIn) return '';
+    const name = errorIn === 'A' ? (nicknameA || 'A')
+      : errorIn === 'B' ? (nicknameB || 'B')
+      : 'both';
+    const text = errorIn === 'both' ? `Error in both` : `Error in ${name}`;
+    return `<span class="card-error">${text}</span>`;
+  };
+
   const captureCards = captures.map((cap, i) => `
-    <div class="card">
+    <div class="card${cap.errorIn ? ' has-error' : ''}">
       <img src="${cap.imageDataUrl}" alt="Comparison ${i + 1}">
       <div class="card-meta">
         <span class="card-num">#${i + 1}</span>
-        <span>${cap.labelA || 'A'} \u2194 ${cap.labelB || 'B'}</span>
+        <span>${displayLabel(cap.labelA || 'A', nicknameA)} \u2194 ${displayLabel(cap.labelB || 'B', nicknameB)}</span>
+        ${errorLabel(cap.errorIn)}
         <span class="card-date">${new Date(cap.timestamp).toLocaleString()}</span>
       </div>
       ${cap.comment ? `<div class="card-comment">${escapeHtml(cap.comment)}</div>` : ''}
@@ -77,6 +89,17 @@ export function exportStaticSite() {
       font-weight: 700;
       color: #e94560;
     }
+    .card-error {
+      background: #e94560;
+      color: white;
+      font-size: 11px;
+      font-weight: 600;
+      padding: 2px 8px;
+      border-radius: 3px;
+    }
+    .card.has-error {
+      border-left: 3px solid #e94560;
+    }
     .card-date {
       margin-left: auto;
     }
@@ -95,6 +118,7 @@ export function exportStaticSite() {
 <body>
   <h1>Woodblock Print Comparison Report</h1>
   <p class="subtitle">Generated on ${new Date().toLocaleString()} &mdash; ${captures.length} comparison(s)</p>
+  ${buildErrorStats(captures, nicknameA, nicknameB)}
   <div class="grid">
     ${captureCards}
   </div>
@@ -103,6 +127,25 @@ export function exportStaticSite() {
 
   const blob = new Blob([html], { type: 'text/html' });
   downloadBlob(blob, 'comparison-report.html');
+}
+
+function buildErrorStats(captures, nicknameA = '', nicknameB = '') {
+  const errorsA = captures.filter(c => c.errorIn === 'A' || c.errorIn === 'both');
+  const errorsB = captures.filter(c => c.errorIn === 'B' || c.errorIn === 'both');
+  const totalErrors = captures.filter(c => c.errorIn);
+  if (totalErrors.length === 0) return '';
+
+  const pagesA = [...new Set(errorsA.map(c => c.labelA))];
+  const pagesB = [...new Set(errorsB.map(c => c.labelB))];
+
+  return `
+    <div style="background:#fff3f3;border:1px solid #e94560;border-radius:8px;padding:16px 20px;margin-bottom:20px;">
+      <h2 style="margin:0 0 8px;font-size:16px;color:#e94560;">Error Summary</h2>
+      <p style="margin:4px 0;font-size:14px;"><strong>Total errors:</strong> ${totalErrors.length}</p>
+      <p style="margin:4px 0;font-size:14px;"><strong>${nicknameA || 'Version A'}:</strong> ${errorsA.length} error${errorsA.length !== 1 ? 's' : ''} on ${pagesA.length} page${pagesA.length !== 1 ? 's' : ''}${pagesA.length ? ' (' + pagesA.join(', ') + ')' : ''}</p>
+      <p style="margin:4px 0;font-size:14px;"><strong>${nicknameB || 'Version B'}:</strong> ${errorsB.length} error${errorsB.length !== 1 ? 's' : ''} on ${pagesB.length} page${pagesB.length !== 1 ? 's' : ''}${pagesB.length ? ' (' + pagesB.join(', ') + ')' : ''}</p>
+    </div>
+  `;
 }
 
 function escapeHtml(text) {

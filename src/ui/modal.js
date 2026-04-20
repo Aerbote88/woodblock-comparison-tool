@@ -70,6 +70,81 @@ export function showInputModal(title, label, defaultValue = '') {
   });
 }
 
+/**
+ * Show a capture comment modal with preview images, Save, Delete, and Cancel.
+ * @param {string} title
+ * @param {string} label
+ * @param {{ imageA?: string, imageB?: string, labelA?: string, labelB?: string }} options
+ * @returns {Promise<{ action: 'save'|'delete'|'cancel', comment: string, errorIn: string }>}
+ */
+export function showCaptureModal(title, label, options = {}) {
+  const inputId = 'modal-input-' + Date.now();
+  const deleteId = 'modal-delete-' + Date.now();
+  const errorId = 'modal-error-' + Date.now();
+
+  let previewHtml = '';
+  if (options.imageA || options.imageB) {
+    previewHtml = `<div style="display:flex;gap:8px;margin-bottom:10px;">`;
+    if (options.imageA) {
+      previewHtml += `<div style="flex:1;text-align:center;">
+        <div style="font-size:11px;color:#8a8a9a;margin-bottom:4px;">${escapeHtml(options.labelA || 'Version A')}</div>
+        <img src="${options.imageA}" style="max-width:100%;border-radius:4px;border:1px solid #2a2a4a;">
+      </div>`;
+    }
+    if (options.imageB) {
+      previewHtml += `<div style="flex:1;text-align:center;">
+        <div style="font-size:11px;color:#8a8a9a;margin-bottom:4px;">${escapeHtml(options.labelB || 'Version B')}</div>
+        <img src="${options.imageB}" style="max-width:100%;border-radius:4px;border:1px solid #2a2a4a;">
+      </div>`;
+    }
+    previewHtml += `</div>`;
+  }
+
+  const errorLabel = 'Error in:';
+  const html = `
+    ${previewHtml}
+    <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px;">
+      <label style="font-size:13px;margin:0;">${errorLabel}</label>
+      <select id="${errorId}" style="background:#1a1a2e;color:#e0e0e0;border:1px solid #2a2a4a;border-radius:4px;padding:4px 8px;font-size:13px;">
+        <option value="">None</option>
+        <option value="A">${escapeHtml(options.labelA || 'Version A')}</option>
+        <option value="B">${escapeHtml(options.labelB || 'Version B')}</option>
+        <option value="both">Both</option>
+      </select>
+    </div>
+    <label for="${inputId}" style="display:block;margin-bottom:6px;font-size:13px;">${label}</label>
+    <textarea id="${inputId}" style="width:100%;min-height:80px;background:#1a1a2e;color:#e0e0e0;border:1px solid #2a2a4a;border-radius:4px;padding:8px;font-size:13px;resize:vertical;"></textarea>
+    <button id="${deleteId}" style="margin-top:8px;background:#e94560;color:white;border:none;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:13px;">Delete Capture</button>
+  `;
+
+  titleEl.textContent = title;
+  bodyEl.innerHTML = html;
+  cancelBtn.style.display = '';
+  overlay.classList.remove('hidden');
+
+  const input = document.getElementById(inputId);
+  const deleteBtn = document.getElementById(deleteId);
+  const errorSelect = document.getElementById(errorId);
+  input.focus();
+
+  return new Promise((resolve) => {
+    const cleanup = () => {
+      deleteBtn.removeEventListener('click', onDelete);
+    };
+    const onDelete = () => {
+      cleanup();
+      overlay.classList.add('hidden');
+      resolvePromise = null;
+      resolve({ action: 'delete', comment: '', errorIn: '' });
+    };
+    deleteBtn.addEventListener('click', onDelete);
+    resolvePromise = (ok) => {
+      cleanup();
+      resolve({ action: ok ? 'save' : 'cancel', comment: input.value, errorIn: errorSelect.value });
+    };
+  });
+}
+
 function escapeHtml(text) {
   const el = document.createElement('div');
   el.textContent = text;

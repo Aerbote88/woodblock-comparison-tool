@@ -201,13 +201,17 @@ class AlignmentEditor {
       this._placingOn = 'B';
       this.statusEl.textContent = `Point on A at (${Math.round(x)}, ${Math.round(y)}). Now click the matching point on B.`;
     } else if (this._placingOn === 'B' && side === 'B') {
-      // Complete the pair — store using virtual page indices
       alignment.addPoint(
         this._pendingVirtualA, this._pendingXA, this._pendingYA,
         this._virtualB, x, y
       );
       this._placingOn = 'A';
       this._updateStatus();
+
+      if (alignment.pointCount >= 3) {
+        this.close(true);
+        return;
+      }
     } else {
       this.statusEl.textContent = `Click on Version ${this._placingOn} to ${this._placingOn === 'A' ? 'start a new pair' : 'complete the pair'}.`;
     }

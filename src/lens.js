@@ -74,11 +74,13 @@ class Lens {
   show() {
     this.el.style.display = 'flex';
     this.active = true;
+    document.getElementById('viewer-container').classList.add('lens-active');
   }
 
   hide() {
     this.el.style.display = 'none';
     this.active = false;
+    document.getElementById('viewer-container').classList.remove('lens-active');
   }
 
   setMode() {} // no-op, always floating now

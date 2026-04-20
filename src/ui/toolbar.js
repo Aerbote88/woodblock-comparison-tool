@@ -8,8 +8,9 @@ import { alignment } from '../alignment.js';
 import { pageLayout } from '../page-layout.js';
 import { exportStaticSite } from '../export.js';
 import { exportProjectFile, importProjectFile } from '../utils/storage.js';
-import { saveProject, loadProject } from '../utils/project-store.js';
+import { saveProject, loadProject, saveNamedProject, loadNamedProject, deleteNamedProject, listNamedProjects, getActiveProjectName } from '../utils/project-store.js';
 import { analysisView } from './analysis-view.js';
+import { showCaptureModal } from './modal.js';
 
 class Toolbar {
   constructor() {
@@ -17,6 +18,9 @@ class Toolbar {
     this._physDimsB = null;
     this._fileNameA = '';
     this._fileNameB = '';
+    this._nicknameA = '';
+    this._nicknameB = '';
+    this._activeProjectName = null;
 
     this._setupFileInputs();
     this._setupModeButtons();
@@ -25,11 +29,11 @@ class Toolbar {
     this._setupKeyboardShortcuts();
     this._setupLayoutControls();
     this._setupClearAlign();
+    this._setupProjectControls();
+    this._setupNicknames();
 
-    // Auto-save whenever captures change (add, delete, comment edit)
     captureManager.addListener(() => this._autoSave());
 
-    // Auto-restore saved project on startup
     this._autoRestore();
   }
 
@@ -143,6 +147,26 @@ class Toolbar {
   // ─── Layout controls ──────────────────────────────────────
 
   _setupLayoutControls() {
+    const settingsBtn = document.getElementById('btn-settings');
+    const dropdown = document.getElementById('settings-dropdown');
+    if (settingsBtn && dropdown) {
+      settingsBtn.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const isOpen = dropdown.classList.toggle('open');
+        if (isOpen) {
+          const rect = settingsBtn.getBoundingClientRect();
+          dropdown.style.top = (rect.bottom + 4) + 'px';
+          dropdown.style.left = rect.left + 'px';
+        }
+      });
+      document.addEventListener('click', (e) => {
+        if (!dropdown.contains(e.target) && e.target !== settingsBtn) {
+          dropdown.classList.remove('open');
+        }
+      });
+      dropdown.addEventListener('click', (e) => e.stopPropagation());
+    }
+
     const layoutA = document.getElementById('layout-a');
     const layoutB = document.getElementById('layout-b');
     const syncA = document.getElementById('sync-a');
@@ -175,6 +199,37 @@ class Toolbar {
     if (syncApply) syncApply.addEventListener('click', applySync);
     if (syncA) syncA.addEventListener('keydown', (e) => { if (e.key === 'Enter') applySync(); });
     if (syncB) syncB.addEventListener('keydown', (e) => { if (e.key === 'Enter') applySync(); });
+  }
+
+  _setupNicknames() {
+    const nickA = document.getElementById('nickname-a');
+    const nickB = document.getElementById('nickname-b');
+    if (nickA) {
+      nickA.addEventListener('change', () => {
+        this._nicknameA = nickA.value.trim();
+        this._updateFileNameDisplay();
+        this._autoSave();
+      });
+    }
+    if (nickB) {
+      nickB.addEventListener('change', () => {
+        this._nicknameB = nickB.value.trim();
+        this._updateFileNameDisplay();
+        this._autoSave();
+      });
+    }
+  }
+
+  getDisplayName(slot) {
+    if (slot === 'A') return this._nicknameA || this._fileNameA || 'Version A';
+    return this._nicknameB || this._fileNameB || 'Version B';
+  }
+
+  _updateFileNameDisplay() {
+    const nameAEl = document.getElementById('file-a-name');
+    const nameBEl = document.getElementById('file-b-name');
+    if (nameAEl) nameAEl.textContent = this.getDisplayName('A');
+    if (nameBEl) nameBEl.textContent = this.getDisplayName('B');
   }
 
   _setupClearAlign() {
@@ -226,6 +281,14 @@ class Toolbar {
         lens.setZoom(parseFloat(lensZoom.value));
       });
     }
+
+    const pageZoom = document.getElementById('page-zoom');
+    if (pageZoom) {
+      pageZoom.addEventListener('change', async () => {
+        viewer.pageZoom = parseFloat(pageZoom.value);
+        if (this._physDimsA) await this._rebuildViewer();
+      });
+    }
   }
 
   // ─── Action buttons ───────────────────────────────────────
@@ -267,20 +330,46 @@ class Toolbar {
       }
     });
 
-    document.getElementById('btn-export').addEventListener('click', () => exportStaticSite());
+    document.getElementById('btn-export').addEventListener('click', () => exportStaticSite(this._nicknameA, this._nicknameB));
   }
 
   async _doCapture() {
     const state = lens.getCurrentState();
-    if (!state) return; // silently ignore if no hover state
+    if (!state) return;
+
+    const container = document.getElementById('viewer-container');
+    const scrollTop = container.scrollTop;
+    const currentPage = viewer.currentVirtualPage;
 
     const record = await captureManager.capture(
       state.virtualIndexA, state.vx, state.vy, lens.regionSize, lens.zoom
     );
     if (record) {
+      lens.hide();
+      const displayA = this._nicknameA ? `${this._nicknameA} (${record.labelA})` : record.labelA;
+      const displayB = this._nicknameB ? `${this._nicknameB} (${record.labelB})` : record.labelB;
+      const result = await showCaptureModal(
+        'Capture Comment',
+        `${displayA} \u2194 ${displayB}`,
+        { imageA: record.imageA, imageB: record.imageB, labelA: displayA, labelB: displayB }
+      );
+      if (result.action === 'delete') {
+        captureManager.deleteCapture(record.id);
+      } else if (result.action === 'save') {
+        if (result.comment) captureManager.updateComment(record.id, result.comment);
+        if (result.errorIn) captureManager.updateErrorIn(record.id, result.errorIn);
+      }
       this._autoSave();
-      this._showCaptureToast(record);
     }
+
+    // Restore scroll position after layout settles
+    requestAnimationFrame(() => {
+      container.scrollTop = scrollTop;
+      // If scroll restoration fails (due to layout shift), fall back to page navigation
+      if (Math.abs(container.scrollTop - scrollTop) > 50) {
+        viewer.goToPage(currentPage);
+      }
+    });
   }
 
   _showCaptureToast(record) {
@@ -328,12 +417,146 @@ class Toolbar {
     }, 4000);
   }
 
+  // ─── Project management ────────────────────────────────────
+
+  _setupProjectControls() {
+    const select = document.getElementById('project-select');
+    const saveBtn = document.getElementById('btn-project-save');
+    const saveAsBtn = document.getElementById('btn-project-save-as');
+    const deleteBtn = document.getElementById('btn-project-delete');
+
+    select.addEventListener('change', async () => {
+      const name = select.value;
+      if (!name) return;
+      await this._loadNamedProject(name);
+    });
+
+    saveBtn.addEventListener('click', () => {
+      if (this._activeProjectName) {
+        this._saveCurrentToProject(this._activeProjectName);
+      } else {
+        this._promptSaveAs();
+      }
+    });
+
+    saveAsBtn.addEventListener('click', () => this._promptSaveAs());
+
+    deleteBtn.addEventListener('click', async () => {
+      const name = this._activeProjectName || document.getElementById('project-select').value;
+      if (!name) return;
+      if (!confirm(`Delete project "${name}"?`)) return;
+      await deleteNamedProject(name);
+      if (this._activeProjectName === name) this._activeProjectName = null;
+      this._refreshProjectSelect();
+    });
+  }
+
+  _promptSaveAs() {
+    const name = prompt('Project name:', this._activeProjectName || '');
+    if (!name || !name.trim()) return;
+    this._saveCurrentToProject(name.trim());
+  }
+
+  async _saveCurrentToProject(name) {
+    const data = {
+      pdfA: pdfManager.pdfBuffers.A,
+      pdfB: pdfManager.pdfBuffers.B,
+      nameA: this._fileNameA,
+      nameB: this._fileNameB,
+      nicknameA: this._nicknameA,
+      nicknameB: this._nicknameB,
+      pageZoom: viewer.pageZoom,
+      lensZoom: lens.zoom,
+      captures: captureManager.serialize(),
+      alignment: alignment.serialize(),
+      pageLayout: pageLayout.serialize(),
+    };
+    await saveNamedProject(name, data);
+    this._activeProjectName = name;
+    await this._refreshProjectSelect();
+    this._showSaveNotification(name);
+  }
+
+  _showSaveNotification(name) {
+    const existing = document.getElementById('save-notification');
+    if (existing) existing.remove();
+
+    const el = document.createElement('div');
+    el.id = 'save-notification';
+    el.textContent = `Project "${name}" saved`;
+    el.style.cssText = `
+      position: fixed; top: 60px; right: 16px; z-index: 1000;
+      background: var(--bg-surface, #16213e); color: #4ecdc4;
+      border: 1px solid #4ecdc4; border-radius: 6px;
+      padding: 8px 16px; font-size: 13px; font-family: sans-serif;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.4);
+      animation: fade-in 0.2s ease-out;
+    `;
+    document.body.appendChild(el);
+
+    setTimeout(() => {
+      el.style.opacity = '0';
+      el.style.transition = 'opacity 0.3s';
+      setTimeout(() => el.remove(), 300);
+    }, 2000);
+  }
+
+  async _loadNamedProject(name) {
+    const data = await loadNamedProject(name);
+    if (!data) return;
+
+    if (data.captures) captureManager.deserialize(data.captures);
+    if (data.alignment) alignment.deserialize(data.alignment);
+    if (data.pageLayout) {
+      pageLayout.deserialize(data.pageLayout);
+      this._restoreUIState();
+    }
+
+    this._nicknameA = data.nicknameA || '';
+    this._nicknameB = data.nicknameB || '';
+    const nickAEl = document.getElementById('nickname-a');
+    const nickBEl = document.getElementById('nickname-b');
+    if (nickAEl) nickAEl.value = this._nicknameA;
+    if (nickBEl) nickBEl.value = this._nicknameB;
+
+    this._restoreZoom(data);
+
+    if (data.pdfA) {
+      await this._loadBufferA(data.pdfA, data.nameA || 'Version A');
+    }
+    if (data.pdfB) {
+      await this._loadBufferB(data.pdfB, data.nameB || 'Version B');
+    }
+
+    this._updateFileNameDisplay();
+    if (this._physDimsA) await this._rebuildViewer();
+    capturePanel.expand();
+    this._activeProjectName = name;
+    this._refreshProjectSelect();
+    this._autoSave();
+  }
+
+  async _refreshProjectSelect() {
+    const select = document.getElementById('project-select');
+    const projects = await listNamedProjects();
+    select.innerHTML = '<option value="">— No project —</option>';
+    for (const p of projects) {
+      const opt = document.createElement('option');
+      opt.value = p.name;
+      opt.textContent = p.name;
+      if (p.name === this._activeProjectName) opt.selected = true;
+      select.appendChild(opt);
+    }
+  }
+
   // ─── Keyboard shortcuts ───────────────────────────────────
 
   _setupKeyboardShortcuts() {
     document.addEventListener('keydown', (e) => {
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA' || e.target.tagName === 'SELECT') return;
       if (e.key === 'c' || e.key === 'C') { e.preventDefault(); this._doCapture(); }
+      if (e.key === 'a' || e.key === 'A') { e.preventDefault(); document.getElementById('mode-align').click(); }
+      if (e.key === 's' || e.key === 'S') { e.preventDefault(); document.getElementById('btn-project-save').click(); }
       if (e.key === 'ArrowLeft' || e.key === 'PageUp') {
         e.preventDefault();
         if (viewer.currentVirtualPage > 0) viewer.goToPage(viewer.currentVirtualPage - 1);
@@ -357,6 +580,10 @@ class Toolbar {
       pdfB: pdfManager.pdfBuffers.B,
       nameA: this._fileNameA,
       nameB: this._fileNameB,
+      nicknameA: this._nicknameA,
+      nicknameB: this._nicknameB,
+      pageZoom: viewer.pageZoom,
+      lensZoom: lens.zoom,
       captures: captureManager.serialize(),
       alignment: alignment.serialize(),
       pageLayout: pageLayout.serialize(),
@@ -368,12 +595,21 @@ class Toolbar {
    * Loads PDFs from stored ArrayBuffers so the user sees their last session.
    */
   async _autoRestore() {
+    // Populate project dropdown and restore active name
+    this._activeProjectName = await getActiveProjectName();
+    await this._refreshProjectSelect();
+
+    // If a named project is selected, load it directly
+    if (this._activeProjectName) {
+      await this._loadNamedProject(this._activeProjectName);
+      return;
+    }
+
     const data = await loadProject();
     if (!data) return;
 
     console.log('Restoring saved project...');
 
-    // Restore metadata first
     if (data.captures) captureManager.deserialize(data.captures);
     if (data.alignment) alignment.deserialize(data.alignment);
     if (data.pageLayout) {
@@ -381,7 +617,15 @@ class Toolbar {
       this._restoreUIState();
     }
 
-    // Restore PDFs
+    this._nicknameA = data.nicknameA || '';
+    this._nicknameB = data.nicknameB || '';
+    const nickAEl = document.getElementById('nickname-a');
+    const nickBEl = document.getElementById('nickname-b');
+    if (nickAEl) nickAEl.value = this._nicknameA;
+    if (nickBEl) nickBEl.value = this._nicknameB;
+
+    this._restoreZoom(data);
+
     if (data.pdfA) {
       await this._loadBufferA(data.pdfA, data.nameA || 'Version A');
     }
@@ -389,7 +633,7 @@ class Toolbar {
       await this._loadBufferB(data.pdfB, data.nameB || 'Version B');
     }
 
-    // Rebuild viewer if we have A
+    this._updateFileNameDisplay();
     if (this._physDimsA) {
       await this._rebuildViewer();
     }
@@ -411,6 +655,19 @@ class Toolbar {
     if (syncA && syncB && pageLayout.pageOffset !== 0) {
       syncA.value = '1';
       syncB.value = String(1 + pageLayout.pageOffset);
+    }
+  }
+
+  _restoreZoom(data) {
+    if (data.pageZoom) {
+      viewer.pageZoom = data.pageZoom;
+      const pageZoomEl = document.getElementById('page-zoom');
+      if (pageZoomEl) pageZoomEl.value = String(data.pageZoom);
+    }
+    if (data.lensZoom) {
+      lens.setZoom(data.lensZoom);
+      const lensZoomEl = document.getElementById('lens-zoom');
+      if (lensZoomEl) lensZoomEl.value = String(data.lensZoom);
     }
   }
 }

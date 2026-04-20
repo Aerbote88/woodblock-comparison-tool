@@ -54,7 +54,11 @@ class AnalysisView {
 
     const exportBtn = document.createElement('button');
     exportBtn.textContent = 'Export HTML';
-    exportBtn.addEventListener('click', () => exportStaticSite());
+    exportBtn.addEventListener('click', () => {
+      const nickA = document.getElementById('nickname-a')?.value || '';
+      const nickB = document.getElementById('nickname-b')?.value || '';
+      exportStaticSite(nickA, nickB);
+    });
 
     topBar.append(backBtn, title, exportBtn);
     this.el.appendChild(topBar);
@@ -65,6 +69,36 @@ class AnalysisView {
       empty.textContent = 'No captures yet. Use the comparison view to capture areas of interest.';
       this.el.appendChild(empty);
       return;
+    }
+
+    // ─── Error statistics ───────────────────────────────────
+    const errorsA = captures.filter(c => c.errorIn === 'A' || c.errorIn === 'both');
+    const errorsB = captures.filter(c => c.errorIn === 'B' || c.errorIn === 'both');
+    const totalErrors = captures.filter(c => c.errorIn);
+
+    if (totalErrors.length > 0) {
+      const stats = document.createElement('div');
+      stats.className = 'analysis-stats';
+
+      const pagesWithErrorA = [...new Set(errorsA.map(c => c.labelA))];
+      const pagesWithErrorB = [...new Set(errorsB.map(c => c.labelB))];
+
+      stats.innerHTML = `
+        <div class="analysis-stats-title">Error Summary</div>
+        <div class="analysis-stats-row">
+          <span class="stats-label">Total errors found:</span>
+          <span class="stats-value">${totalErrors.length}</span>
+        </div>
+        <div class="analysis-stats-row">
+          <span class="stats-label">Version A errors:</span>
+          <span class="stats-value">${errorsA.length} on ${pagesWithErrorA.length} page${pagesWithErrorA.length !== 1 ? 's' : ''}${pagesWithErrorA.length ? ' (' + pagesWithErrorA.join(', ') + ')' : ''}</span>
+        </div>
+        <div class="analysis-stats-row">
+          <span class="stats-label">Version B errors:</span>
+          <span class="stats-value">${errorsB.length} on ${pagesWithErrorB.length} page${pagesWithErrorB.length !== 1 ? 's' : ''}${pagesWithErrorB.length ? ' (' + pagesWithErrorB.join(', ') + ')' : ''}</span>
+        </div>
+      `;
+      this.el.appendChild(stats);
     }
 
     // ─── Body: sidebar + main ───────────────────────────────
@@ -122,7 +156,7 @@ class AnalysisView {
 
       for (const cap of caps) {
         const card = document.createElement('div');
-        card.className = 'analysis-card';
+        card.className = 'analysis-card' + (cap.errorIn ? ' has-error' : '');
 
         const img = document.createElement('img');
         img.src = cap.imageDataUrl;
@@ -135,6 +169,13 @@ class AnalysisView {
 
         const labels = document.createElement('span');
         labels.innerHTML = `<strong>${escapeHtml(cap.labelA)}</strong> \u2194 <strong>${escapeHtml(cap.labelB)}</strong>`;
+
+        if (cap.errorIn) {
+          const errBadge = document.createElement('span');
+          errBadge.className = 'analysis-error-badge';
+          errBadge.textContent = cap.errorIn === 'both' ? 'Error: both' : `Error: ${cap.errorIn}`;
+          labels.appendChild(errBadge);
+        }
 
         const time = document.createElement('span');
         time.className = 'analysis-card-time';

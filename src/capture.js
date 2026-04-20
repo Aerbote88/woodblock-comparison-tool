@@ -76,6 +76,8 @@ class CaptureManager {
 
     const composite = compositeSideBySide(regionACanvas, regionBCanvas, labelA, labelB);
     const imageDataUrl = canvasToDataUrl(composite);
+    const imageA = canvasToDataUrl(regionACanvas);
+    const imageB = canvasToDataUrl(regionBCanvas);
 
     const record = {
       id: `cap-${this._nextId++}`,
@@ -85,7 +87,10 @@ class CaptureManager {
       regionA: { x: Math.round(vx - aRegionW / 2), y: Math.round(vy - aRegionH / 2), w: Math.round(aRegionW), h: Math.round(aRegionH) },
       regionB: { x: Math.round(bx - bRegionW / 2), y: Math.round(by - bRegionH / 2), w: Math.round(bRegionW), h: Math.round(bRegionH) },
       comment: '',
+      errorIn: '',
       imageDataUrl,
+      imageA,
+      imageB,
     };
 
     this.captures.push(record);
@@ -139,6 +144,14 @@ class CaptureManager {
     const cap = this.captures.find(c => c.id === id);
     if (cap) {
       cap.comment = comment;
+      this._notify();
+    }
+  }
+
+  updateErrorIn(id, errorIn) {
+    const cap = this.captures.find(c => c.id === id);
+    if (cap) {
+      cap.errorIn = errorIn;
       this._notify();
     }
   }
