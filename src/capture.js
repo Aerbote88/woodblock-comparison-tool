@@ -52,7 +52,7 @@ class CaptureManager {
     let bx = normX * cropB.w;
     let by = normY * cropB.h;
 
-    if (alignment.hasPoints()) {
+    if (alignment.hasPoints(virtualIndexA)) {
       const t = alignment.transformPoint(virtualIndexA, vx, vy);
       if (t.xB >= -200 && t.xB <= cropB.w + 200 && t.yB >= -200 && t.yB <= cropB.h + 200) {
         bx = t.xB;
@@ -84,10 +84,13 @@ class CaptureManager {
       timestamp: new Date().toISOString(),
       labelA,
       labelB,
+      virtualIndexA,
+      virtualIndexB,
       regionA: { x: Math.round(vx - aRegionW / 2), y: Math.round(vy - aRegionH / 2), w: Math.round(aRegionW), h: Math.round(aRegionH) },
       regionB: { x: Math.round(bx - bRegionW / 2), y: Math.round(by - bRegionH / 2), w: Math.round(bRegionW), h: Math.round(bRegionH) },
       comment: '',
       errorIn: '',
+      flagged: false,
       imageDataUrl,
       imageA,
       imageB,
@@ -154,6 +157,28 @@ class CaptureManager {
       cap.errorIn = errorIn;
       this._notify();
     }
+  }
+
+  setFlagged(id, flagged) {
+    const cap = this.captures.find(c => c.id === id);
+    if (cap) {
+      cap.flagged = !!flagged;
+      this._notify();
+    }
+  }
+
+  /**
+   * Update multiple capture fields in one go, firing a single notify.
+   * @param {string} id
+   * @param {{ comment?: string, errorIn?: string, flagged?: boolean }} fields
+   */
+  updateFields(id, fields) {
+    const cap = this.captures.find(c => c.id === id);
+    if (!cap) return;
+    if (fields.comment !== undefined) cap.comment = fields.comment;
+    if (fields.errorIn !== undefined) cap.errorIn = fields.errorIn;
+    if (fields.flagged !== undefined) cap.flagged = !!fields.flagged;
+    this._notify();
   }
 
   deleteCapture(id) {

@@ -1,5 +1,6 @@
 import { pdfManager } from './pdf-manager.js';
 import { pageLayout } from './page-layout.js';
+import { captureManager } from './capture.js';
 
 class Viewer {
   constructor() {
@@ -34,8 +35,14 @@ class Viewer {
     this.onMouseLeave = null;
     this.onClick = null; // () => void — fired on click over a page
 
+    // Click handler for capture markers; fn(captureId)
+    this.onMarkerClick = null;
+    this._markersVisible = true;
+
     this._setupMouseTracking();
     this._setupScrollTracking();
+
+    captureManager.addListener(() => this.renderMarkers());
   }
 
   /**
@@ -86,6 +93,7 @@ class Viewer {
       el.style.height = displayHeight + 'px';
       el.style.marginLeft = 'auto';
       el.style.marginRight = 'auto';
+      el.style.position = 'relative';
 
       const label = vp.half === 'full'
         ? `Page ${vp.physicalPage}`
@@ -95,6 +103,12 @@ class Viewer {
       loadingEl.className = 'page-loading';
       loadingEl.textContent = label;
       el.appendChild(loadingEl);
+
+      const markerLayer = document.createElement('div');
+      markerLayer.className = 'marker-layer';
+      markerLayer.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:3;';
+      if (!this._markersVisible) markerLayer.classList.add('hidden');
+      el.appendChild(markerLayer);
 
       this.pagesEl.appendChild(el);
 
@@ -106,12 +120,87 @@ class Viewer {
         width,   // virtual page canvas width (for coordinate mapping)
         height,  // virtual page canvas height
         loaded: false,
+        markerLayer,
       });
 
       cumulativeTop += displayHeight + gap;
     }
 
     this._setupIntersectionObserver();
+    this.renderMarkers();
+  }
+
+  /**
+   * Render capture markers on each page slot.
+   * Idempotent — clears each layer and redraws from captureManager.captures.
+   */
+  renderMarkers() {
+    if (this.pageSlots.length === 0) return;
+    const captures = captureManager.captures;
+
+    const byPage = new Map();
+    for (const cap of captures) {
+      if (cap.virtualIndexA === undefined || !cap.regionA) continue;
+      if (!byPage.has(cap.virtualIndexA)) byPage.set(cap.virtualIndexA, []);
+      byPage.get(cap.virtualIndexA).push(cap);
+    }
+
+    for (const slot of this.pageSlots) {
+      if (!slot.markerLayer) continue;
+      slot.markerLayer.innerHTML = '';
+      const list = byPage.get(slot.virtualIndex);
+      if (!list) continue;
+
+      for (const cap of list) {
+        const cx = cap.regionA.x + cap.regionA.w / 2;
+        const cy = cap.regionA.y + cap.regionA.h / 2;
+        const leftPct = (cx / slot.width) * 100;
+        const topPct = (cy / slot.height) * 100;
+
+        const dot = document.createElement('div');
+        dot.className = 'capture-marker' + (cap.flagged ? ' flagged' : '');
+        dot.dataset.captureId = cap.id;
+        dot.style.left = leftPct + '%';
+        dot.style.top = topPct + '%';
+        dot.title = `Capture: ${cap.labelA || ''}${cap.comment ? ' — ' + cap.comment : ''}`;
+        dot.addEventListener('click', (e) => {
+          e.stopPropagation();
+          if (this.onMarkerClick) this.onMarkerClick(cap.id);
+        });
+        slot.markerLayer.appendChild(dot);
+      }
+    }
+  }
+
+  setMarkersVisible(visible) {
+    this._markersVisible = !!visible;
+    for (const slot of this.pageSlots) {
+      if (!slot.markerLayer) continue;
+      slot.markerLayer.classList.toggle('hidden', !this._markersVisible);
+    }
+  }
+
+  /**
+   * Scroll the viewer to the page of the given capture and pulse its marker.
+   */
+  goToCapture(id) {
+    const cap = captureManager.captures.find(c => c.id === id);
+    if (!cap || cap.virtualIndexA === undefined) return;
+
+    const slot = this.pageSlots[cap.virtualIndexA];
+    if (!slot) return;
+
+    slot.el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    this.currentVirtualPage = cap.virtualIndexA;
+
+    const dot = slot.markerLayer && slot.markerLayer.querySelector(
+      `.capture-marker[data-capture-id="${cap.id}"]`
+    );
+    if (!dot) return;
+    dot.classList.remove('pulse');
+    void dot.offsetWidth; // force reflow to restart animation
+    dot.classList.add('pulse');
+    setTimeout(() => dot.classList.remove('pulse'), 1800);
   }
 
   _setupIntersectionObserver() {

@@ -74,13 +74,15 @@ export function showInputModal(title, label, defaultValue = '') {
  * Show a capture comment modal with preview images, Save, Delete, and Cancel.
  * @param {string} title
  * @param {string} label
- * @param {{ imageA?: string, imageB?: string, labelA?: string, labelB?: string }} options
- * @returns {Promise<{ action: 'save'|'delete'|'cancel', comment: string, errorIn: string }>}
+ * @param {{ imageA?: string, imageB?: string, labelA?: string, labelB?: string,
+ *          defaultComment?: string, defaultErrorIn?: string, defaultFlagged?: boolean }} options
+ * @returns {Promise<{ action: 'save'|'delete'|'cancel', comment: string, errorIn: string, flagged: boolean }>}
  */
 export function showCaptureModal(title, label, options = {}) {
   const inputId = 'modal-input-' + Date.now();
   const deleteId = 'modal-delete-' + Date.now();
   const errorId = 'modal-error-' + Date.now();
+  const flagId = 'modal-flag-' + Date.now();
 
   let previewHtml = '';
   if (options.imageA || options.imageB) {
@@ -112,6 +114,9 @@ export function showCaptureModal(title, label, options = {}) {
         <option value="both">Both</option>
       </select>
     </div>
+    <label style="display:flex;align-items:center;gap:6px;margin-bottom:8px;font-size:13px;cursor:pointer;">
+      <input type="checkbox" id="${flagId}"> Flag for later review
+    </label>
     <label for="${inputId}" style="display:block;margin-bottom:6px;font-size:13px;">${label}</label>
     <textarea id="${inputId}" style="width:100%;min-height:80px;background:#1a1a2e;color:#e0e0e0;border:1px solid #2a2a4a;border-radius:4px;padding:8px;font-size:13px;resize:vertical;"></textarea>
     <button id="${deleteId}" style="margin-top:8px;background:#e94560;color:white;border:none;padding:6px 14px;border-radius:4px;cursor:pointer;font-size:13px;">Delete Capture</button>
@@ -125,7 +130,14 @@ export function showCaptureModal(title, label, options = {}) {
   const input = document.getElementById(inputId);
   const deleteBtn = document.getElementById(deleteId);
   const errorSelect = document.getElementById(errorId);
+  const flagCheckbox = document.getElementById(flagId);
+
+  if (options.defaultComment) input.value = options.defaultComment;
+  if (options.defaultErrorIn) errorSelect.value = options.defaultErrorIn;
+  if (options.defaultFlagged) flagCheckbox.checked = true;
+
   input.focus();
+  input.setSelectionRange(input.value.length, input.value.length);
 
   return new Promise((resolve) => {
     const cleanup = () => {
@@ -135,12 +147,17 @@ export function showCaptureModal(title, label, options = {}) {
       cleanup();
       overlay.classList.add('hidden');
       resolvePromise = null;
-      resolve({ action: 'delete', comment: '', errorIn: '' });
+      resolve({ action: 'delete', comment: '', errorIn: '', flagged: false });
     };
     deleteBtn.addEventListener('click', onDelete);
     resolvePromise = (ok) => {
       cleanup();
-      resolve({ action: ok ? 'save' : 'cancel', comment: input.value, errorIn: errorSelect.value });
+      resolve({
+        action: ok ? 'save' : 'cancel',
+        comment: input.value,
+        errorIn: errorSelect.value,
+        flagged: flagCheckbox.checked,
+      });
     };
   });
 }

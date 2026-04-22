@@ -13,9 +13,6 @@ class Alignment {
     // Map<number, { matrix, transform, error }>  keyed by page A number
     this._pageTransforms = new Map();
 
-    // Global transform (from all control points regardless of page)
-    this._globalTransform = identityTransform();
-
     this._nextId = 1;
   }
 
@@ -54,7 +51,6 @@ class Alignment {
   clearPoints() {
     this.controlPoints = [];
     this._pageTransforms.clear();
-    this._globalTransform = identityTransform();
   }
 
   /**
@@ -63,22 +59,6 @@ class Alignment {
   _recompute() {
     this._pageTransforms.clear();
 
-    if (this.controlPoints.length < 3) {
-      this._globalTransform = identityTransform();
-      return;
-    }
-
-    // Compute global transform from all points
-    const src = this.controlPoints.map(p => ({ x: p.xA, y: p.yA }));
-    const dst = this.controlPoints.map(p => ({ x: p.xB, y: p.yB }));
-
-    try {
-      this._globalTransform = computeAffine(src, dst);
-    } catch {
-      this._globalTransform = identityTransform();
-    }
-
-    // Compute per-page transforms where we have enough points
     const byPage = new Map();
     for (const cp of this.controlPoints) {
       if (!byPage.has(cp.pageA)) byPage.set(cp.pageA, []);
@@ -92,7 +72,7 @@ class Alignment {
         try {
           this._pageTransforms.set(pageA, computeAffine(pSrc, pDst));
         } catch {
-          // Fall through to global
+          // Skip pages where the fit fails; they render unaligned.
         }
       }
     }
@@ -108,8 +88,8 @@ class Alignment {
   transformPoint(pageA, xA, yA) {
     const pageB = pageA + this.pageOffsetB;
 
-    // Use per-page transform if available, otherwise global
-    const transform = this._pageTransforms.get(pageA) || this._globalTransform;
+    // Per-page only: pages without their own 3+ points stay unaligned.
+    const transform = this._pageTransforms.get(pageA) || identityTransform();
     const { x: xB, y: yB } = transform.transform(xA, yA);
 
     return { pageB, xB, yB };
@@ -123,17 +103,27 @@ class Alignment {
   }
 
   /**
-   * Get the current RMS error.
+   * Aggregate RMS error across all per-page transforms (weighted by point count).
+   * Returns 0 if no page has a transform yet.
    */
   getRmsError() {
-    return this._globalTransform.error;
+    let sumSq = 0;
+    let n = 0;
+    for (const [pageA, t] of this._pageTransforms) {
+      const pts = this.controlPoints.filter(p => p.pageA === pageA).length;
+      sumSq += (t.error * t.error) * pts;
+      n += pts;
+    }
+    return n > 0 ? Math.sqrt(sumSq / n) : 0;
   }
 
   /**
-   * Whether any control points have been set (enough for a transform).
+   * Whether the given page has its own transform (3+ control points on that page).
+   * If no page is given, returns true if any page is aligned.
    */
-  hasPoints() {
-    return this.controlPoints.length >= 3;
+  hasPoints(pageA) {
+    if (pageA === undefined) return this._pageTransforms.size > 0;
+    return this._pageTransforms.has(pageA);
   }
 
   /**

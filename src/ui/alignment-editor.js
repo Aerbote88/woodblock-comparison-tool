@@ -17,7 +17,6 @@ class AlignmentEditor {
 
     this.applyBtn = document.getElementById('align-apply');
     this.cancelBtn = document.getElementById('align-cancel');
-    this.clearBtn = document.getElementById('align-clear');
 
     this._placingOn = null; // 'A' | 'B'
     this._pendingXA = null;
@@ -41,13 +40,13 @@ class AlignmentEditor {
   _setupButtons() {
     this.applyBtn.addEventListener('click', () => this.close(true));
     this.cancelBtn.addEventListener('click', () => {
-      alignment.clearPoints();
+      // Revert to the snapshot taken when the editor opened, so Cancel can't wipe existing work.
+      if (this._openSnapshot) alignment.deserialize(this._openSnapshot);
+      this._placingOn = 'A';
+      this._pendingXA = null;
+      this._pendingYA = null;
+      this._pendingVirtualA = null;
       this.close(false);
-    });
-    this.clearBtn.addEventListener('click', () => {
-      alignment.clearPoints();
-      this._renderOverlays();
-      this._updateStatus();
     });
   }
 
@@ -60,6 +59,9 @@ class AlignmentEditor {
       alert('Please load both PDFs first.');
       return;
     }
+
+    // Snapshot alignment state so Cancel can revert without wiping prior work on other pages.
+    this._openSnapshot = JSON.parse(JSON.stringify(alignment.serialize()));
 
     this._virtualA = virtualIndexA;
     this._virtualB = pageLayout.mapVirtualPage(virtualIndexA);
@@ -178,6 +180,7 @@ class AlignmentEditor {
       else if (side === 'B' && this._virtualB > 0) this._virtualB--;
       await this._renderPages();
       this._renderOverlays();
+      this._updateStatus();
     });
 
     nextBtn.addEventListener('click', async () => {
@@ -185,6 +188,7 @@ class AlignmentEditor {
       else if (side === 'B' && this._virtualB < maxIndex) this._virtualB++;
       await this._renderPages();
       this._renderOverlays();
+      this._updateStatus();
     });
 
     nav.append(prevBtn, pageLabel, nextBtn);
@@ -201,14 +205,16 @@ class AlignmentEditor {
       this._placingOn = 'B';
       this.statusEl.textContent = `Point on A at (${Math.round(x)}, ${Math.round(y)}). Now click the matching point on B.`;
     } else if (this._placingOn === 'B' && side === 'B') {
+      const justEditedPage = this._pendingVirtualA;
       alignment.addPoint(
-        this._pendingVirtualA, this._pendingXA, this._pendingYA,
+        justEditedPage, this._pendingXA, this._pendingYA,
         this._virtualB, x, y
       );
       this._placingOn = 'A';
       this._updateStatus();
 
-      if (alignment.pointCount >= 3) {
+      // Auto-close once the page we just edited reaches 3 points (has its own transform).
+      if (alignment.hasPoints(justEditedPage)) {
         this.close(true);
         return;
       }
@@ -278,12 +284,20 @@ class AlignmentEditor {
   }
 
   _updateStatus() {
-    const n = alignment.pointCount;
-    if (n < 3) {
-      this.statusEl.textContent = `${n}/3 point pairs. Click A then B to place matching points.`;
+    const pageA = this._virtualA;
+    const pointsHere = alignment.controlPoints.filter(cp => cp.pageA === pageA).length;
+    const alignedPages = new Set(
+      alignment.controlPoints
+        .filter(cp => alignment.hasPoints(cp.pageA))
+        .map(cp => cp.pageA)
+    ).size;
+    const suffix = alignedPages > 0 ? `  (${alignedPages} page${alignedPages === 1 ? '' : 's'} aligned)` : '';
+
+    if (pointsHere < 3) {
+      this.statusEl.textContent = `Page ${pageA + 1}: ${pointsHere}/3 point pairs. Click A then B to place matching points.${suffix}`;
       this.rmsEl.textContent = '';
     } else {
-      this.statusEl.textContent = `${n} point pairs. Alignment ready. Add more for better accuracy.`;
+      this.statusEl.textContent = `Page ${pageA + 1}: ${pointsHere} point pairs. Aligned. Add more for better accuracy.${suffix}`;
       this.rmsEl.textContent = `RMS error: ${alignment.getRmsError().toFixed(2)} px`;
     }
   }

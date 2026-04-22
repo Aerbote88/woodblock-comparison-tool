@@ -21,6 +21,8 @@ class Toolbar {
     this._nicknameA = '';
     this._nicknameB = '';
     this._activeProjectName = null;
+    this._markersVisible = true;
+    this._restoring = false;
 
     this._setupFileInputs();
     this._setupModeButtons();
@@ -33,6 +35,8 @@ class Toolbar {
     this._setupNicknames();
 
     captureManager.addListener(() => this._autoSave());
+
+    viewer.onMarkerClick = (id) => capturePanel.focusCapture(id);
 
     this._autoRestore();
   }
@@ -297,6 +301,20 @@ class Toolbar {
     document.getElementById('btn-capture').addEventListener('click', () => this._doCapture());
     document.getElementById('btn-analysis').addEventListener('click', () => analysisView.open());
 
+    const markersBtn = document.getElementById('btn-markers');
+    if (markersBtn) {
+      const syncMarkersBtn = () => {
+        markersBtn.classList.toggle('active', this._markersVisible);
+      };
+      syncMarkersBtn();
+      markersBtn.addEventListener('click', () => {
+        this._markersVisible = !this._markersVisible;
+        viewer.setMarkersVisible(this._markersVisible);
+        syncMarkersBtn();
+        this._autoSave();
+      });
+    }
+
     document.getElementById('btn-save-project').addEventListener('click', () => {
       // Export as JSON file (without PDFs, for portability)
       const data = {
@@ -317,11 +335,17 @@ class Toolbar {
       if (!file) return;
       try {
         const data = await importProjectFile(file);
-        if (data.captures) captureManager.deserialize(data.captures);
-        if (data.alignment) alignment.deserialize(data.alignment);
-        if (data.pageLayout) {
-          pageLayout.deserialize(data.pageLayout);
-          await this._rebuildViewer();
+        this._restoring = true;
+        try {
+          // Alignment before captures so the captures-change listener can't fire auto-save with empty alignment.
+          if (data.alignment) alignment.deserialize(data.alignment);
+          if (data.captures) captureManager.deserialize(data.captures);
+          if (data.pageLayout) {
+            pageLayout.deserialize(data.pageLayout);
+            await this._rebuildViewer();
+          }
+        } finally {
+          this._restoring = false;
         }
         capturePanel.expand();
         this._autoSave();
@@ -353,13 +377,16 @@ class Toolbar {
         `${displayA} \u2194 ${displayB}`,
         { imageA: record.imageA, imageB: record.imageB, labelA: displayA, labelB: displayB }
       );
-      if (result.action === 'delete') {
+      if (result.action === 'delete' || result.action === 'cancel') {
+        // Cancel discards a brand-new capture — same as Delete.
         captureManager.deleteCapture(record.id);
       } else if (result.action === 'save') {
-        if (result.comment) captureManager.updateComment(record.id, result.comment);
-        if (result.errorIn) captureManager.updateErrorIn(record.id, result.errorIn);
+        captureManager.updateFields(record.id, {
+          comment: result.comment,
+          errorIn: result.errorIn,
+          flagged: result.flagged,
+        });
       }
-      this._autoSave();
     }
 
     // Restore scroll position after layout settles
@@ -505,31 +532,38 @@ class Toolbar {
     const data = await loadNamedProject(name);
     if (!data) return;
 
-    if (data.captures) captureManager.deserialize(data.captures);
-    if (data.alignment) alignment.deserialize(data.alignment);
-    if (data.pageLayout) {
-      pageLayout.deserialize(data.pageLayout);
-      this._restoreUIState();
+    this._restoring = true;
+    try {
+      if (data.alignment) alignment.deserialize(data.alignment);
+      if (data.captures) captureManager.deserialize(data.captures);
+      if (data.pageLayout) {
+        pageLayout.deserialize(data.pageLayout);
+        this._restoreUIState();
+      }
+      this._restoreMarkersVisible(data);
+
+      this._nicknameA = data.nicknameA || '';
+      this._nicknameB = data.nicknameB || '';
+      const nickAEl = document.getElementById('nickname-a');
+      const nickBEl = document.getElementById('nickname-b');
+      if (nickAEl) nickAEl.value = this._nicknameA;
+      if (nickBEl) nickBEl.value = this._nicknameB;
+
+      this._restoreZoom(data);
+
+      if (data.pdfA) {
+        await this._loadBufferA(data.pdfA, data.nameA || 'Version A');
+      }
+      if (data.pdfB) {
+        await this._loadBufferB(data.pdfB, data.nameB || 'Version B');
+      }
+
+      this._updateFileNameDisplay();
+      if (this._physDimsA) await this._rebuildViewer();
+    } finally {
+      this._restoring = false;
     }
 
-    this._nicknameA = data.nicknameA || '';
-    this._nicknameB = data.nicknameB || '';
-    const nickAEl = document.getElementById('nickname-a');
-    const nickBEl = document.getElementById('nickname-b');
-    if (nickAEl) nickAEl.value = this._nicknameA;
-    if (nickBEl) nickBEl.value = this._nicknameB;
-
-    this._restoreZoom(data);
-
-    if (data.pdfA) {
-      await this._loadBufferA(data.pdfA, data.nameA || 'Version A');
-    }
-    if (data.pdfB) {
-      await this._loadBufferB(data.pdfB, data.nameB || 'Version B');
-    }
-
-    this._updateFileNameDisplay();
-    if (this._physDimsA) await this._rebuildViewer();
     capturePanel.expand();
     this._activeProjectName = name;
     this._refreshProjectSelect();
@@ -575,7 +609,9 @@ class Toolbar {
    * Called automatically on every state change.
    */
   async _autoSave() {
-    await saveProject({
+    // Suppressed during restore so half-deserialized state can't overwrite the DB.
+    if (this._restoring) return;
+    const data = {
       pdfA: pdfManager.pdfBuffers.A,
       pdfB: pdfManager.pdfBuffers.B,
       nameA: this._fileNameA,
@@ -587,7 +623,13 @@ class Toolbar {
       captures: captureManager.serialize(),
       alignment: alignment.serialize(),
       pageLayout: pageLayout.serialize(),
-    });
+      markersVisible: this._markersVisible,
+    };
+    await saveProject(data);
+    // If a named project is active, keep it in sync so work persists across reloads.
+    if (this._activeProjectName) {
+      await saveNamedProject(this._activeProjectName, data);
+    }
   }
 
   /**
@@ -610,32 +652,38 @@ class Toolbar {
 
     console.log('Restoring saved project...');
 
-    if (data.captures) captureManager.deserialize(data.captures);
-    if (data.alignment) alignment.deserialize(data.alignment);
-    if (data.pageLayout) {
-      pageLayout.deserialize(data.pageLayout);
-      this._restoreUIState();
-    }
+    this._restoring = true;
+    try {
+      if (data.alignment) alignment.deserialize(data.alignment);
+      if (data.captures) captureManager.deserialize(data.captures);
+      if (data.pageLayout) {
+        pageLayout.deserialize(data.pageLayout);
+        this._restoreUIState();
+      }
+      this._restoreMarkersVisible(data);
 
-    this._nicknameA = data.nicknameA || '';
-    this._nicknameB = data.nicknameB || '';
-    const nickAEl = document.getElementById('nickname-a');
-    const nickBEl = document.getElementById('nickname-b');
-    if (nickAEl) nickAEl.value = this._nicknameA;
-    if (nickBEl) nickBEl.value = this._nicknameB;
+      this._nicknameA = data.nicknameA || '';
+      this._nicknameB = data.nicknameB || '';
+      const nickAEl = document.getElementById('nickname-a');
+      const nickBEl = document.getElementById('nickname-b');
+      if (nickAEl) nickAEl.value = this._nicknameA;
+      if (nickBEl) nickBEl.value = this._nicknameB;
 
-    this._restoreZoom(data);
+      this._restoreZoom(data);
 
-    if (data.pdfA) {
-      await this._loadBufferA(data.pdfA, data.nameA || 'Version A');
-    }
-    if (data.pdfB) {
-      await this._loadBufferB(data.pdfB, data.nameB || 'Version B');
-    }
+      if (data.pdfA) {
+        await this._loadBufferA(data.pdfA, data.nameA || 'Version A');
+      }
+      if (data.pdfB) {
+        await this._loadBufferB(data.pdfB, data.nameB || 'Version B');
+      }
 
-    this._updateFileNameDisplay();
-    if (this._physDimsA) {
-      await this._rebuildViewer();
+      this._updateFileNameDisplay();
+      if (this._physDimsA) {
+        await this._rebuildViewer();
+      }
+    } finally {
+      this._restoring = false;
     }
 
     console.log('Project restored');
@@ -669,6 +717,14 @@ class Toolbar {
       const lensZoomEl = document.getElementById('lens-zoom');
       if (lensZoomEl) lensZoomEl.value = String(data.lensZoom);
     }
+  }
+
+  _restoreMarkersVisible(data) {
+    if (data.markersVisible === undefined) return;
+    this._markersVisible = !!data.markersVisible;
+    viewer.setMarkersVisible(this._markersVisible);
+    const markersBtn = document.getElementById('btn-markers');
+    if (markersBtn) markersBtn.classList.toggle('active', this._markersVisible);
   }
 }
 

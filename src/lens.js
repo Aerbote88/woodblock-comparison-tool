@@ -103,11 +103,29 @@ class Lens {
     const { virtualIndexA, vx, vy, screenX, screenY } = state;
 
     const vpA = pageLayout.getVirtualPage('A', virtualIndexA);
-    if (!vpA) return;
+    if (!vpA) {
+      this._drawMessage(this.boxA, 'No page');
+      this._drawMessage(this.boxB, '');
+      this._position(screenX, screenY);
+      return;
+    }
 
     // --- Get A canvas and crop ---
     const canvasA = pdfManager.getPageCanvasSync('A', vpA.physicalPage);
-    if (!canvasA) return;
+    if (!canvasA) {
+      // Canvas not cached yet — keep the lens moving with the cursor and retry when it loads.
+      this._drawMessage(this.boxA, 'Loading...');
+      this._drawMessage(this.boxB, '');
+      this._position(screenX, screenY);
+      pdfManager.getPageCanvas('A', vpA.physicalPage).then(() => {
+        if (this._lastState) {
+          this._rafId = null;
+          const s = this._lastState;
+          this.update(s.virtualIndexA, s.vx, s.vy, s.screenX, s.screenY);
+        }
+      });
+      return;
+    }
     const cropA = pageLayout.getCropRect('A', virtualIndexA, canvasA.width, canvasA.height);
 
     // A's extraction region (in A's canvas pixels)
@@ -156,7 +174,7 @@ class Lens {
     let bx = normX * cropB.w;
     let by = normY * cropB.h;
 
-    if (alignment.hasPoints()) {
+    if (alignment.hasPoints(virtualIndexA)) {
       const t = alignment.transformPoint(virtualIndexA, vx, vy);
       if (t.xB >= -200 && t.xB <= cropB.w + 200 && t.yB >= -200 && t.yB <= cropB.h + 200) {
         bx = t.xB;
